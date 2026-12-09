@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>مترجم لايف — عربي ⇄ إنجليزي ⇄ برتغالي</title>
+<style>
+  :root { --bg:#0B1417; --surface:#12262B; --surface2:#1A343B; --teal:#2A9D8F; --gold:#C8963E; --ink:#F2EFE9; --dim:#A8B8B5; --danger:#E07856; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif; }
+  .wrap { max-width:640px; margin:0 auto; padding:16px 16px 40px; }
+  h1 { font-size:24px; margin:6px 0 2px; }
+  .sub { color:var(--dim); font-size:14px; margin-bottom:14px; }
+  .card { background:var(--surface); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:10px; }
+  input[type=password], input[type=text], select { width:100%; background:var(--surface2); border:1px solid #24444c; color:var(--ink); border-radius:10px; padding:12px; font-size:16px; }
+  label { display:block; font-size:14px; color:var(--dim); margin:0 0 6px; }
+  .mic { width:96px; height:96px; border-radius:50%; border:0; background:var(--teal); color:#fff; font-size:40px; cursor:pointer; display:block; margin:14px auto 6px; }
+  .mic.live { background:var(--danger); }
+  .status { text-align:center; color:var(--dim); font-size:15px; }
+  .status b { color:var(--gold); }
+  .meter { height:8px; background:var(--surface2); border-radius:4px; overflow:hidden; margin-top:10px; }
+  .meter > div { height:100%; width:0%; background:var(--teal); }
+  .bubble { background:var(--surface); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
+  .bubble .src { font-size:18px; line-height:1.6; }
+  .bubble .tr { color:var(--gold); font-size:18px; line-height:1.6; margin-top:6px; }
+  .bubble.live { border:1px dashed var(--teal); }
+  .note { color:var(--dim); font-size:13px; line-height:1.7; }
+  .err { color:var(--danger); font-size:15px; }
+  button.small { background:var(--surface2); color:var(--ink); border:0; border-radius:10px; padding:10px 14px; font-size:15px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎙️ مترجم لايف</h1>
+  <div class="sub">Live Translator • عربي ⇄ English ⇄ Português • Gemini 4 Live Translate</div>
+
+  <div class="card">
+    <label>مفتاح Google AI Studio (بيتخزن في متصفحك بس — localStorage — ومبيتبعتش لأي حد غير Google)</label>
+    <div class="row">
+      <input type="password" id="apiKey" placeholder="AIza…" autocomplete="off">
+      <button class="small" id="toggleKey" type="button">إظهار</button>
+    </div>
+    <div style="height:10px"></div>
+    <label>اختار الزوج مرة واحدة — واللغة بتتكتشف لوحدها كل جملة</label>
+    <select id="pair">
+      <option value="ar-pt">العربية ⇄ Português</option>
+      <option value="ar-en">العربية ⇄ English</option>
+      <option value="en-pt">English ⇄ Português</option>
+    </select>
+    <div style="height:10px"></div>
+    <label>البرتغالي</label>
+    <select id="ptVariant">
+      <option value="pt-BR">البرازيلية (pt-BR)</option>
+      <option value="pt-PT">الأوروبية (pt-PT)</option>
+    </select>
+  </div>
+
+  <button class="mic" id="micBtn" type="button">🎙️</button>
+  <div class="status" id="status">دوس الميك عشان تبدأ</div>
+  <div class="meter"><div id="meterFill"></div></div>
+
+  <div style="height:14px"></div>
+  <div id="liveBox"></div>
+  <div id="history"></div>
+
+  <div style="text-align:center; margin-top:10px">
+    <button class="small" id="clearBtn" type="button">مسح المحادثة</button>
+  </div>
+
+  <p class="note">
+    الموديل: <b>gemini-4-live-translate</b> — ترجمة صوت-لصوت لحظية.
+    التصميم: جلستين شغالين مع بعض على نفس الميك، واحدة لكل لغة هدف في الزوج —
+    الجلسة اللي لغتها مطابقة للكلام بتسكت، والتانية هي اللي بتترجم وتتكلم بصوت عالي.
+    مفيش زرار اتجاه قبل كل جملة. علّي صوت الموبايل عشان اللي قدامك يسمع.
+    العربي اللي بيطلع عربي فصيح واضح. الترجمة محتاجة إنترنت، والجلسة بتتجدد لوحدها قبل 10 دقايق.
+    بعد الباقة المجانية التكلفة التقريبية حوالي 1.10 دولار/ساعة للاتجاه الواحد.
+    النسخة دي للتجربة السريعة على المتصفح — التطبيق الأندرويد في نفس المشروع هو النسخة الأساسية.
+  </p>
+</div>
+
+<script>
+"use strict";
+const MODEL = "gemini-4-live-translate";
+const WS_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+
+const $ = (id) => document.getElementById(id);
+const apiKeyInput = $("apiKey"), ptVariantSel = $("ptVariant"), pairSel = $("pair");
+const micBtn = $("micBtn"), statusEl = $("status"), meterFill = $("meterFill");
+const liveBox = $("liveBox"), historyEl = $("history");
+
+// Key + settings live in this browser only. Never sent anywhere except Google.
+apiKeyInput.value = localStorage.getItem("lt_api_key") || "";
+ptVariantSel.value = localStorage.getItem("lt_pt_variant") || "pt-BR";
+pairSel.value = localStorage.getItem("lt_pair") || "ar-pt";
+apiKeyInput.addEventListener("input", () => localStorage.setItem("lt_api_key", apiKeyInput.value.trim()));
+ptVariantSel.addEventListener("change", () => localStorage.setItem("lt_pt_variant", ptVariantSel.value));
+pairSel.addEventListener("change", () => {
+  localStorage.setItem("lt_pair", pairSel.value);
+  if (isLive()) { stopSession(); startSession(); }
+});
+$("toggleKey").addEventListener("click", () => {
+  const show = apiKeyInput.type === "password";
+  apiKeyInput.type = show ? "text" : "password";
+  $("toggleKey").textContent = show ? "إخفاء" : "إظهار";
+});
+$("clearBtn").addEventListener("click", () => { historyEl.innerHTML = ""; });
+
+function pairTargets() {
+  const pt = ptVariantSel.value;
+  if (pairSel.value === "ar-en") return ["ar", "en"];
+  if (pairSel.value === "en-pt") return ["en", pt];
+  return ["ar", pt]; // ar-pt
+}
+function targetName(code) {
+  if (code === "ar") return "natural, clear standard Arabic (Modern Standard Arabic)";
+  if (code === "en") return "natural, clear English";
+  if (code === "pt-PT") return "natural, clear European Portuguese";
+  return "natural, clear Brazilian Portuguese";
+}
+
+let sockets = {}; // targetCode -> { ws, src, tr }
+let audioCtx = null, mediaStream = null, processor = null, sourceNode = null;
+let sessionTimer = null, sessionStart = 0, reconnectTries = 0, wantLive = false;
+let playQueue = [], playing = false;
+
+function isLive() { return Object.keys(sockets).length > 0; }
+function setStatus(html) { statusEl.innerHTML = html; }
+function showError(msg) { setStatus('<span class="err">' + msg + "</span>"); }
+
+micBtn.addEventListener("click", () => {
+  if (isLive()) stopSession(); else startSession();
+});
+
+function startSession() {
+  const key = apiKeyInput.value.trim();
+  if (!key) { showError("حط مفتاح API الأول فوق — من aistudio.google.com ← Get API key"); return; }
+  wantLive = true;
+  setStatus("بيتصل…");
+  sockets = {};
+  for (const target of pairTargets()) {
+    openSocket(key, target);
+  }
+}
+
+function openSocket(key, target) {
+  const ws = new WebSocket(WS_URL + "?key=" + encodeURIComponent(key));
+  const st = { ws: ws, target: target, src: "", tr: "" };
+  sockets[target] = st;
+  ws.onopen = () => {
+    ws.send(JSON.stringify({
+      setup: {
+        model: "models/" + MODEL,
+        generationConfig: { responseModalities: ["AUDIO"] },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        translationConfig: { targetLanguageCode: target, echoTargetLanguage: false },
+        systemInstruction: { parts: [{ text: "You are a live interpreter. Translate the speaker's speech into " + targetName(target) + ", keeping meaning, tone and direct address. Keep proper names untranslated. Do not add explanations." }] }
+      }
+    }));
+  };
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg.setupComplete) {
+      if (Object.keys(sockets).length === pairTargets().length) {
+        sessionStart = Date.now(); reconnectTries = 0;
+        setStatus("<b>بيسمع وبيترجم دلوقتي…</b>");
+        micBtn.classList.add("live");
+        startMic();
+        startTimer();
+      }
+      return;
+    }
+    const sc = msg.serverContent;
+    if (!sc) return;
+    if (sc.inputTranscription && sc.inputTranscription.text) { st.src += sc.inputTranscription.text; renderLive(); }
+    if (sc.outputTranscription && sc.outputTranscription.text) { st.tr += sc.outputTranscription.text; renderLive(); }
+    const parts = sc.modelTurn && sc.modelTurn.parts;
+    if (parts) {
+      for (const p of parts) {
+        if (p.inlineData && p.inlineData.data) queueAudio(p.inlineData.data);
+      }
+    }
+    if (sc.turnComplete) commitTurn(st);
+  };
+  ws.onerror = () => { /* onclose handles it */ };
+  ws.onclose = () => {
+    delete sockets[target];
+    if (!wantLive) return;
+    stopMic();
+    if (reconnectTries < 3) {
+      reconnectTries++;
+      setStatus("الاتصال اتقطع — بنحاول نرجع… (" + reconnectTries + "/3)");
+      setTimeout(() => { if (wantLive && !isLive()) startSession(); }, 1500 * reconnectTries);
+    } else {
+      showError("مقدرناش نرجع الاتصال — دوس الميك تاني. (لو المفتاح مرفوض، راجعه فوق)");
+      wantLive = false;
+      micBtn.classList.remove("live");
+    }
+  };
+}
+
+function stopSession() {
+  wantLive = false;
+  for (const t of Object.keys(sockets)) { try { sockets[t].ws.close(); } catch (e) {} }
+  sockets = {};
+  stopMic();
+  clearInterval(sessionTimer);
+  micBtn.classList.remove("live");
+  setStatus("دوس الميك عشان تبدأ");
+  meterFill.style.width = "0%";
+  liveBox.innerHTML = "";
+}
+
+function startTimer() {
+  clearInterval(sessionTimer);
+  sessionTimer = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - sessionStart) / 1000);
+    setStatus("<b>بيسمع وبيترجم دلوقتي…</b> " + String(Math.floor(elapsed / 60)).padStart(2, "0") + ":" + String(elapsed % 60).padStart(2, "0"));
+    if (elapsed >= 570) { // reconnect silently before the ~10 min limit
+      stopSession();
+      startSession();
+    }
+  }, 1000);
+}
+
+function renderLive() {
+  const speaking = Object.values(sockets).find((s) => s.tr) || Object.values(sockets).find((s) => s.src);
+  if (!speaking) { liveBox.innerHTML = ""; return; }
+  liveBox.innerHTML = '<div class="bubble live"><div class="src">' + esc(speaking.src) + '</div>' +
+    (speaking.tr ? '<div class="tr">' + esc(speaking.tr) + "</div>" : "") + "</div>";
+}
+
+function commitTurn(st) {
+  const s = st.src.trim(), t = st.tr.trim();
+  st.src = ""; st.tr = "";
+  liveBox.innerHTML = "";
+  if (!t) return; // the silent session (spoken language == its target) commits nothing
+  const div = document.createElement("div");
+  div.className = "bubble";
+  div.innerHTML = '<div class="src">' + esc(s || "…") + '</div><div class="tr">' + esc(t) + "</div>";
+  historyEl.appendChild(div);
+  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+}
+
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// ---- Mic capture: 16 kHz mono PCM, fanned out to BOTH sessions ----
+async function startMic() {
+  if (mediaStream) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    await audioCtx.resume();
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
+    });
+    sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+    processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = (e) => {
+      const open = Object.values(sockets).filter((s) => s.ws.readyState === WebSocket.OPEN);
+      if (!open.length) return;
+      const input = e.inputBuffer.getChannelData(0);
+      const ratio = audioCtx.sampleRate / 16000;
+      const outLen = Math.floor(input.length / ratio);
+      const pcm = new Int16Array(outLen);
+      let peak = 0;
+      for (let i = 0; i < outLen; i++) {
+        const v = input[Math.floor(i * ratio)];
+        peak = Math.max(peak, Math.abs(v));
+        pcm[i] = Math.max(-1, Math.min(1, v)) * 32767;
+      }
+      meterFill.style.width = Math.min(100, Math.round(peak * 160)) + "%";
+      const bytes = new Uint8Array(pcm.buffer);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const payload = JSON.stringify({
+        realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: btoa(bin) } }
+      });
+      for (const s of open) s.ws.send(payload);
+    };
+    sourceNode.connect(processor);
+    processor.connect(audioCtx.destination);
+  } catch (e) {
+    showError("مقدرناش نفتح الميكروفون — اسمح للمتصفح يستخدم الميكروفون وحاول تاني.");
+    stopSession();
+  }
+}
+
+function stopMic() {
+  try { if (processor) processor.disconnect(); } catch (e) {}
+  try { if (sourceNode) sourceNode.disconnect(); } catch (e) {}
+  if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
+  processor = null; sourceNode = null;
+}
+
+// ---- Playback: 24 kHz mono PCM from whichever session is speaking ----
+function queueAudio(b64) {
+  if (!audioCtx) return;
+  const raw = atob(b64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const samples = new Int16Array(bytes.buffer);
+  const buf = audioCtx.createBuffer(1, samples.length, 24000);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) ch[i] = samples[i] / 32768;
+  playQueue.push(buf);
+  pumpAudio();
+}
+
+function pumpAudio() {
+  if (playing || !playQueue.length || !audioCtx) return;
+  playing = true;
+  const buf = playQueue.shift();
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  src.onended = () => { playing = false; pumpAudio(); };
+  src.start();
+}
+</script>
+</body>
+</html>
