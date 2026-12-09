@@ -22,6 +22,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default package list includes the obsolete legacy
+          # "tools" package, which no longer exists — sdkmanager exits 1.
+          # Install only the packages this project needs (compileSdk 35).
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
